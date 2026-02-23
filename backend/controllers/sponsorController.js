@@ -45,21 +45,22 @@ const fundStudentWallet = async (req, res) => {
       return res.status(400).json({ message: 'Sponsor wallet secret not found (Non-custodial not supported in prototype)' });
     }
 
+    // Amount is KES. Stellar service will convert it to XLM under the hood for transfer.
     const tx = await stellarService.fundWallet(sponsorWallet.stellarSecretKey, studentWallet.stellarPublicKey, amount);
 
-    // Record Transaction
+    // Record Transaction in KES
     await Transaction.create({
       fromWallet: sponsorWallet._id,
       toWallet: studentWallet._id,
-      amount,
+      amount, // KES amount
       type: 'funding',
       stellarTxHash: tx.hash,
       description: `Funding for student ${studentId}`,
       status: 'completed'
     });
 
-    // Update balances in DB (optional, but good for quick UI)
-    // In real app, listen to Stellar events
+    // We do not need to manually update balances in DB since walletController uses live Stellar balances now, 
+    // but updating it locally can aid in caching.
     sponsorWallet.balance -= Number(amount);
     studentWallet.balance += Number(amount);
     await sponsorWallet.save();

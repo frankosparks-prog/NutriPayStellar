@@ -31,20 +31,21 @@ const processDailyDeductions = async () => {
       const studentSecret = studentWallet.stellarSecretKey;
 
       if (studentSecret) {
+        // sub.dailyCost is in KES. Stellar service will send XLM version.
         const tx = await stellarService.makePayment(studentSecret, vendorWallet.stellarPublicKey, sub.dailyCost);
 
-        // Record Transaction
+        // Record Transaction in KES
         await Transaction.create({
           fromWallet: studentWallet._id,
           toWallet: vendorWallet._id,
-          amount: sub.dailyCost,
+          amount: sub.dailyCost, // KES amount
           type: 'payment',
           stellarTxHash: tx.hash,
           description: `Daily deduction for ${sub.plan.name}`,
           status: 'completed'
         });
 
-        console.log(`Deducted ${sub.dailyCost} for subscription ${sub._id}`);
+        console.log(`Deducted ${sub.dailyCost} KES for subscription ${sub._id}`);
       }
 
     } catch (error) {

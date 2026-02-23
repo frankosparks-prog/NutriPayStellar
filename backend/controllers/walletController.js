@@ -9,9 +9,22 @@ const getWalletBalance = async (req, res) => {
     const wallet = await Wallet.findOne({ user: req.user.id });
     if (!wallet) return res.status(404).json({ message: 'Wallet not found' });
 
-    res.json({ balance: wallet.balance, publicKey: wallet.stellarPublicKey });
+    // Try fetching live balance from Stellar (Returns KES string)
+    let liveBalanceKES;
+    try {
+      const stellarService = require('../services/stellarService');
+      liveBalanceKES = await stellarService.getBalance(wallet.stellarPublicKey);
+      // Optional: keep sync with DB
+      wallet.balance = Number(liveBalanceKES);
+      await wallet.save();
+    } catch (e) {
+      console.warn("Could not fetch live Stellar balance, falling back to DB", e);
+      liveBalanceKES = wallet.balance;
+    }
+
+    res.json({ balance: liveBalanceKES, publicKey: wallet.stellarPublicKey });
   } catch (error) {
-    console.error(error);
+    console.error("Wallet balance error:", error);
     res.status(500).json({ message: 'Server Error' });
   }
 };

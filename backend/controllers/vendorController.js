@@ -15,10 +15,19 @@ const getDashboard = async (req, res) => {
     });
     const wallet = await Wallet.findOne({ user: req.user.id });
 
+    let balanceKES = '0.00';
+    if (wallet) {
+      const stellarService = require('../services/stellarService');
+      balanceKES = await stellarService.getBalance(wallet.stellarPublicKey);
+      // Sync DB optionally
+      wallet.balance = Number(balanceKES);
+      await wallet.save();
+    }
+
     res.json({
       activePlans: plans,
       activeSubscriptions: activeSubs,
-      balance: wallet ? wallet.balance : 0
+      balance: balanceKES
     });
   } catch (error) {
     console.error(error);

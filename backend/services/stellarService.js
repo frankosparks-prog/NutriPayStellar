@@ -5,6 +5,17 @@ require('dotenv').config();
 // Initialize Stellar Server (Testnet)
 const server = new Horizon.Server('https://horizon-testnet.stellar.org');
 
+// 1 KES = 0.05 XLM for demonstration purposes
+const XLM_PER_KES = 0.05;
+
+const convertKES_to_XLM = (kesAmount) => {
+  return (Number(kesAmount) * XLM_PER_KES).toFixed(7); // Stellar uses 7 decimals
+};
+
+const convertXLM_to_KES = (xlmAmount) => {
+  return (Number(xlmAmount) / XLM_PER_KES).toFixed(2);
+};
+
 // Platform Key (Admin)
 const platformKey = process.env.PLATFORM_SECRET_KEY
   ? Keypair.fromSecret(process.env.PLATFORM_SECRET_KEY)
@@ -25,9 +36,14 @@ async function createWallet() {
     // In testnet, we can fund with friendbot
     // In mainnet, this would need a funding transaction from the platform wallet
     try {
-      await fetch(`https://friendbot.stellar.org?addr=${pair.publicKey()}`);
+      const response = await fetch(`https://friendbot.stellar.org?addr=${pair.publicKey()}`);
+      if (!response.ok) {
+        throw new Error(`Friendbot failed: ${response.statusText}`);
+      }
+      // Wait for ledger to close successfully
+      await response.json();
     } catch (e) {
-      console.warn("Friendbot funding failed or timed out", e);
+      console.warn("Friendbot funding failed or timed out", e.message);
     }
 
     // Set options to assign platform as signer (multisig / custodial control)
@@ -45,16 +61,19 @@ async function createWallet() {
 /**
  * Fund a wallet (e.g. Sponsor -> Student)
  * Currently just a payment, but semantically distinct
+ * amount is in KES
  */
-async function fundWallet(sourceSecret, destinationPublicKey, amount) {
-  return makePayment(sourceSecret, destinationPublicKey, amount);
+async function fundWallet(sourceSecret, destinationPublicKey, amountInKES) {
+  return makePayment(sourceSecret, destinationPublicKey, amountInKES);
 }
 
 /**
  * Generic Payment
+ * amount is in KES
  */
-async function makePayment(sourceSecret, destinationPublicKey, amount) {
+async function makePayment(sourceSecret, destinationPublicKey, amountInKES) {
   try {
+    const xlmAmount = convertKES_to_XLM(amountInKES);
     const sourceKey = Keypair.fromSecret(sourceSecret);
     const account = await server.loadAccount(sourceKey.publicKey());
 
@@ -65,7 +84,7 @@ async function makePayment(sourceSecret, destinationPublicKey, amount) {
       .addOperation(Operation.payment({
         destination: destinationPublicKey,
         asset: Asset.native(),
-        amount: amount.toString()
+        amount: xlmAmount
       }))
       .setTimeout(30)
       .build();
@@ -82,14 +101,20 @@ async function makePayment(sourceSecret, destinationPublicKey, amount) {
   }
 }
 
+/**
+ * Returns balance in KES
+ */
 async function getBalance(publicKey) {
   try {
     const account = await server.loadAccount(publicKey);
     const native = account.balances.find(b => b.asset_type === 'native');
-    return native ? native.balance : '0';
+    if (native) {
+      return convertXLM_to_KES(native.balance);
+    }
+    return '0.00';
   } catch (error) {
     console.error("Error fetching balance:", error);
-    return '0';
+    return '0.00';
   }
 }
 
@@ -98,5 +123,7 @@ module.exports = {
   fundWallet,
   makePayment,
   getBalance,
-  platformKey
+  platformKey,
+  convertKES_to_XLM,
+  convertXLM_to_KES
 };

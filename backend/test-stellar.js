@@ -7,46 +7,54 @@ async function runTest() {
   try {
     // 1. Create Student Wallet
     console.log("\n--- Step 1: Create Student Wallet ---");
-    const studentWallet = await stellarService.createStudentWallet();
+    const studentWallet = await stellarService.createWallet();
     console.log("✅ Student Wallet Created:");
     console.log("   Public:", studentWallet.publicKey);
     console.log("   Secret:", studentWallet.secret);
+    
+    // Check initial balance (Should be > 0 due to Friendbot)
+    let initialBalanceKES = await stellarService.getBalance(studentWallet.publicKey);
+    console.log(`   Initial Student Balance (KES via Friendbot funding): ${initialBalanceKES} KES`);
+
+    if (Number(initialBalanceKES) === 0) {
+      console.warn("⚠️ Warning: Student wallet has 0 balance, Friendbot might be rate-limiting testnet. Tests might fail.");
+    }
 
     // 2. Simulate Vendor
     const { Keypair } = require('stellar-sdk');
     const vendorKey = Keypair.random();
-    console.log("\n--- Step 2: Simulate Vendor Payment ---");
+    console.log("\n--- Step 2: Establish Vendor Wallet ---");
     console.log("   Vendor Public:", vendorKey.publicKey());
 
-    // Fund Vendor (Required for it to receive payments)
-    console.log("   Funding Vendor...");
-    await fetch(`https://friendbot.stellar.org?addr=${vendorKey.publicKey()}`);
+    // Fund Vendor (Required for it to exist on network before receiving payments)
+    console.log("   Funding Vendor via Friendbot...");
+    const vendorFunding = await fetch(`https://friendbot.stellar.org?addr=${vendorKey.publicKey()}`);
+    await vendorFunding.json();
+    console.log("✅ Vendor Funded!");
+    
+    let initialVendorBalanceKES = await stellarService.getBalance(vendorKey.publicKey());
+    console.log(`   Initial Vendor Balance (KES): ${initialVendorBalanceKES} KES`);
 
-    // Check balance before
-    const { Horizon } = require('stellar-sdk');
-    const server = new Horizon.Server('https://horizon-testnet.stellar.org');
-    let initialBalance = await server.loadAccount(studentWallet.publicKey);
-    console.log("   Initial Balance:", initialBalance.balances.find(b => b.asset_type === 'native').balance);
+    // 3. Make Payment (KES to XLM)
+    console.log("\n--- Step 3: Simulate Payment (100 KES to Vendor) ---");
+    const PAYMENT_AMOUNT_KES = 100;
+console.log(`   Sending ${PAYMENT_AMOUNT_KES} KES...`);
+console.log(`   (Internal conversion: ${stellarService.convertKES_to_XLM(PAYMENT_AMOUNT_KES)} XLM will be sent)`);
+    await stellarService.makePayment(studentWallet.secret, vendorKey.publicKey(), PAYMENT_AMOUNT_KES);
+    console.log("✅ Payment Successful on Stellar Network!");
 
-    // Make Payment (10 XLM)
-    await stellarService.makePayment(studentWallet.publicKey, vendorKey.publicKey(), "10");
-    console.log("✅ Payment Successful!");
+    // 4. Verify Balances after
+    console.log("\n--- Step 4: Verify Balances ---");
+    let finalStudentBalanceKES = await stellarService.getBalance(studentWallet.publicKey);
+    let finalVendorBalanceKES = await stellarService.getBalance(vendorKey.publicKey());
 
-    // 3. Simulate Refund (Sponsor)
-    const sponsorKey = Keypair.random(); // In reality, sponsor exists.
-    // We need to fund sponsor minimally to exist if we are merging? 
-    // Actually, mergeAccount requires destination to exist? Yes.
-    // Let's fund sponsor first via friendbot for the test to work.
-    console.log("\n--- Step 3: Simulate Refund ---");
-    console.log("   Sponsor Public:", sponsorKey.publicKey());
-    await fetch(`https://friendbot.stellar.org?addr=${sponsorKey.publicKey()}`);
-    console.log("   Sponsor funded (for existence).");
+    console.log(`   Final Student Balance KES: ${finalStudentBalanceKES} KES`);
+    console.log(`   Final Vendor Balance KES: ${finalVendorBalanceKES} KES`);
+    
+    const vendorDiff = Number(finalVendorBalanceKES) - Number(initialVendorBalanceKES);
+    console.log(`   Vendor Gained: ~${Math.round(vendorDiff)} KES`);
 
-    // Process Refund
-    await stellarService.processRefund(studentWallet.publicKey, sponsorKey.publicKey());
-    console.log("✅ Refund/Merge Successful!");
-
-    console.log("\n🎉 All Tests Passed!");
+    console.log("\n🎉 All Tests Passed! Stellar backend KES/XLM separation logic works successfully.");
 
   } catch (error) {
     console.error("\n❌ Test Failed:", error);

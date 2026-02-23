@@ -13,13 +13,18 @@ const getDashboard = async (req, res) => {
     const subscription = await Subscription.findOne({ student: studentId, status: 'active' }).populate('plan');
     const wallet = await Wallet.findOne({ user: studentId });
 
-    // In a real app, query Stellar for live balance or rely on synced balance
-    // For now, assume wallet.balance is kept in sync or query on demand
-    // Let's query on demand for accuracy if we had the service, but for now use DB
-    const balance = wallet ? wallet.balance : 0;
+    // Fetch live balance from Stellar in KES
+    let balanceKES = '0.00';
+    if (wallet) {
+      const stellarService = require('../services/stellarService');
+      balanceKES = await stellarService.getBalance(wallet.stellarPublicKey);
+      // Sync DB optionally
+      wallet.balance = Number(balanceKES);
+      await wallet.save();
+    }
 
     res.json({
-      balance,
+      balance: balanceKES,
       subscription,
       walletPublicKey: wallet ? wallet.stellarPublicKey : null
     });
